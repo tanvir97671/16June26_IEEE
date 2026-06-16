@@ -1,0 +1,68 @@
+seed: 42
+
+run:
+  id: smoke_unsw_to_bot
+  output_dir: artifacts
+
+data:
+  processed_dir: data/processed/smoke
+  sources:
+    - NF-UNSW-NB15-v3
+    - NF-BoT-IoT-v3
+  held_out: NF-BoT-IoT-v3
+  rows_per_dataset: 512
+  scan_mode: prefix
+  max_scan_rows: 100000
+  range_chunk_mb: 1
+  validation_fraction: 0.15
+  calibration_fraction: 0.15
+  num_workers: 0
+  pin_memory: false
+  prefetch_factor: 2
+
+model:
+  variant: portal
+  token_dim: 32
+  num_heads: 4
+  num_layers: 1
+  feedforward_multiplier: 2
+  dropout: 0.1
+  mask_probability: 0.2
+
+training:
+  accelerator: cpu
+  devices: 1
+  precision: 32-true
+  batch_size: 64
+  pretrain_epochs: 1
+  finetune_epochs: 1
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  family_loss_weight: 0.3
+  domain_loss_weight: 0.2
+  reconstruction_loss_weight: 0.1
+  family_label_smoothing: 0.05
+  gradient_clip_val: 1.0
+  accumulate_grad_batches: 1
+  benchmark: false
+  deterministic: true
+  log_every_n_steps: 1
+  num_sanity_val_steps: 0
+  limit_train_batches: 2
+  limit_val_batches: 1
+  checkpoint_every_minutes: 1
+  recovery_checkpoints_to_keep: 2
+
+hardware:
+  require_l4: false
+  batch_candidates: [64]
+  target_memory_fraction: 0.9
+  warmup_steps: 1
+  benchmark_steps: 1
+
+evaluation:
+  batch_size: 128
+  conformal_alpha: 0.1
+  bootstrap_samples: 20
+  save_predictions: true
+

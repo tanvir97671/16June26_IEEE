@@ -1,0 +1,70 @@
+seed: 42
+
+run:
+  id: portal_holdout_cicids_seed42
+  output_dir: artifacts
+
+data:
+  processed_dir: data/processed/paper
+  sources:
+    - NF-UNSW-NB15-v3
+    - NF-ToN-IoT-v3
+    - NF-BoT-IoT-v3
+    - NF-CSE-CIC-IDS2018-v3
+  held_out: NF-CSE-CIC-IDS2018-v3
+  rows_per_dataset: 50000
+  scan_mode: full
+  max_scan_rows: null
+  range_chunk_mb: 4
+  validation_fraction: 0.15
+  calibration_fraction: 0.15
+  num_workers: 8
+  pin_memory: true
+  prefetch_factor: 4
+
+model:
+  variant: portal
+  token_dim: 256
+  num_heads: 8
+  num_layers: 8
+  feedforward_multiplier: 4
+  dropout: 0.1
+  mask_probability: 0.18
+
+training:
+  accelerator: gpu
+  devices: 1
+  precision: bf16-mixed
+  batch_size: auto
+  pretrain_epochs: 60
+  finetune_epochs: 120
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  family_loss_weight: 0.3
+  domain_loss_weight: 0.2
+  reconstruction_loss_weight: 0.1
+  family_label_smoothing: 0.05
+  gradient_clip_val: 1.0
+  accumulate_grad_batches: 1
+  benchmark: true
+  deterministic: false
+  log_every_n_steps: 5
+  num_sanity_val_steps: 2
+  limit_train_batches: 1.0
+  limit_val_batches: 1.0
+  checkpoint_every_minutes: 20
+  recovery_checkpoints_to_keep: 3
+
+hardware:
+  require_l4: true
+  batch_candidates: [2048, 4096, 8192, 12288, 16384]
+  target_memory_fraction: 0.9
+  warmup_steps: 2
+  benchmark_steps: 5
+
+evaluation:
+  batch_size: 8192
+  conformal_alpha: 0.1
+  bootstrap_samples: 500
+  save_predictions: true
+

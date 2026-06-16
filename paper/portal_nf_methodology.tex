@@ -1,0 +1,696 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usetikzlibrary{arrows.meta,fit,positioning,shapes.geometric}
+
+\definecolor{dataBlue}{HTML}{DCEEFF}
+\definecolor{prepGreen}{HTML}{DFF3E4}
+\definecolor{modelOrange}{HTML}{FFE6C7}
+\definecolor{lossRed}{HTML}{FADADD}
+\definecolor{evalPurple}{HTML}{E9DDF7}
+
+\tikzset{
+  block/.style={
+    rectangle,
+    rounded corners=2pt,
+    draw=black!70,
+    line width=0.45pt,
+    align=center,
+    minimum height=8mm,
+    text width=24mm,
+    font=\scriptsize
+  },
+  smallblock/.style={
+    rectangle,
+    rounded corners=2pt,
+    draw=black!65,
+    line width=0.4pt,
+    align=center,
+    minimum height=7mm,
+    text width=20mm,
+    font=\scriptsize
+  },
+  arrow/.style={-{Latex[length=2mm]}, line width=0.55pt},
+  dashedarrow/.style={
+    -{Latex[length=2mm]},
+    dashed,
+    line width=0.55pt
+  }
+}
+
+\begin{document}
+
+\title{PORTAL-NF Methodology: Privacy-Preserving Domain-Invariant
+Feature Transformers for Cross-Environment Intrusion Detection}
+
+\author{
+\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{Department and Institution\\
+City, Country\\
+email@example.com}
+}
+
+\maketitle
+
+\begin{abstract}
+This document presents the complete methodology of PORTAL-NF, a
+privacy-preserving and risk-calibrated deep learning framework for
+cross-environment NetFlow intrusion detection. Four independently collected
+NetFlow-v3 datasets are processed under a leave-one-dataset-out protocol.
+Source-domain flows are used for masked-feature pretraining and multi-objective
+fine-tuning, whereas the held-out dataset is excluded from representation
+learning, preprocessing estimation, model selection, and calibration. The
+framework combines feature tokenization, a Transformer encoder, binary
+intrusion detection, attack-family supervision, domain-adversarial learning,
+masked token reconstruction, and split-conformal prediction. The methodology
+is described using an all-in-one system diagram, mathematical formulation, and
+step-by-step algorithms.
+\end{abstract}
+
+\begin{IEEEkeywords}
+network intrusion detection, domain generalization, NetFlow, Transformer,
+masked feature modeling, conformal prediction, cybersecurity
+\end{IEEEkeywords}
+
+\section{Methodology}
+
+\subsection{Problem Formulation}
+
+Let
+\begin{equation}
+  \mathcal{D}
+  =
+  \left\{
+  \mathcal{D}^{(1)},\mathcal{D}^{(2)},\ldots,\mathcal{D}^{(K)}
+  \right\}
+\end{equation}
+denote $K$ network-flow datasets collected from different environments. Each
+flow sample is represented by
+\begin{equation}
+  \left(\mathbf{x}_{i},y_{i},a_{i},d_{i},t_{i}\right),
+\end{equation}
+where $\mathbf{x}_{i}$ contains the flow features, $y_i\in\{0,1\}$ is the
+benign/attack label, $a_i\in\{0,\ldots,6\}$ is the attack-family label,
+$d_i$ is the source-domain identifier, and $t_i$ is the flow-start timestamp.
+
+For each experimental fold, one dataset $\mathcal{D}^{(h)}$ is selected as the
+held-out target domain. The remaining datasets form the source collection
+\begin{equation}
+  \mathcal{D}_{s}
+  =
+  \bigcup_{\substack{k=1\\k\neq h}}^{K}\mathcal{D}^{(k)}.
+\end{equation}
+The target dataset is never used for pretraining, supervised training,
+normalization, model selection, or conformal calibration. The objective is to
+learn a function $f_{\theta}$ from $\mathcal{D}_{s}$ that generalizes to
+$\mathcal{D}^{(h)}$.
+
+\subsection{All-in-One Methodology}
+
+Fig.~\ref{fig:all_in_one} summarizes the complete PORTAL-NF pipeline. Solid
+arrows indicate data or feature propagation. The dashed arrow through the
+gradient-reversal layer indicates that the domain-classification gradient is
+multiplied by a negative coefficient before reaching the encoder.
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.98\textwidth}{!}{
+\begin{tikzpicture}[node distance=6mm and 7mm]
+
+\node[block, fill=dataBlue, text width=25mm] (datasets) {
+  \textbf{Official real datasets}\\
+  NF-UNSW-NB15-v3\\
+  NF-ToN-IoT-v3\\
+  NF-BoT-IoT-v3\\
+  NF-CICIDS2018-v3
+};
+
+\node[block, fill=prepGreen, right=of datasets] (stream) {
+  \textbf{Remote preparation}\\
+  Signed URL refresh\\
+  HTTP range streaming\\
+  DEFLATE decompression
+};
+
+\node[block, fill=prepGreen, right=of stream] (sample) {
+  \textbf{Real subset selection}\\
+  Family-aware reservoir\\
+  No synthetic samples\\
+  Reproducible manifest
+};
+
+\node[block, fill=prepGreen, right=of sample] (privacy) {
+  \textbf{Privacy processing}\\
+  Remove raw IP identity\\
+  Remove absolute time\\
+  Derive scope/topology
+};
+
+\node[block, fill=prepGreen, right=of privacy] (split) {
+  \textbf{LODO protocol}\\
+  Source: 70/15/15\%\\
+  chronological split\\
+  Target: test only
+};
+
+\node[block, fill=modelOrange, below=13mm of privacy] (tokenizer) {
+  \textbf{Feature tokenizer}\\
+  Numeric affine tokens\\
+  Missingness embeddings\\
+  Categorical embeddings
+};
+
+\node[block, fill=modelOrange, left=of tokenizer] (mask) {
+  \textbf{Masked pretraining}\\
+  Random feature masking\\
+  Smooth-$L_1$ token\\
+  reconstruction
+};
+
+\node[block, fill=modelOrange, right=of tokenizer] (transformer) {
+  \textbf{Transformer encoder}\\
+  $[\mathrm{CLS}]$ token\\
+  Multi-head attention\\
+  GELU feed-forward blocks
+};
+
+\node[smallblock, fill=lossRed, below left=12mm and 8mm of transformer]
+  (binary) {
+  \textbf{Binary head}\\
+  BCE loss $\mathcal{L}_{\mathrm{bin}}$
+};
+
+\node[smallblock, fill=lossRed, below=12mm of transformer] (family) {
+  \textbf{Family head}\\
+  CE loss $\mathcal{L}_{\mathrm{fam}}$
+};
+
+\node[smallblock, fill=lossRed, below right=12mm and 8mm of transformer]
+  (domain) {
+  \textbf{Domain head}\\
+  GRL + CE loss\\
+  $\mathcal{L}_{\mathrm{dom}}$
+};
+
+\node[block, fill=lossRed, right=9mm of domain] (joint) {
+  \textbf{Joint optimization}\\
+  $\mathcal{L}_{\mathrm{bin}}
+  +\lambda_f\mathcal{L}_{\mathrm{fam}}
+  +\lambda_d\mathcal{L}_{\mathrm{dom}}
+  +\lambda_r\mathcal{L}_{\mathrm{rec}}$
+};
+
+\node[block, fill=evalPurple, right=of joint] (calibrate) {
+  \textbf{Source calibration}\\
+  Nonconformity scores\\
+  Quantile $q_{1-\alpha}$\\
+  Prediction sets
+};
+
+\node[block, fill=evalPurple, right=of calibrate] (test) {
+  \textbf{Held-out evaluation}\\
+  AUROC, AUPRC, F1, MCC\\
+  Brier score, ECE\\
+  Coverage and selective risk
+};
+
+\draw[arrow] (datasets) -- (stream);
+\draw[arrow] (stream) -- (sample);
+\draw[arrow] (sample) -- (privacy);
+\draw[arrow] (privacy) -- (split);
+\draw[arrow] (split.south) |- (tokenizer.north);
+\draw[arrow] (tokenizer) -- (transformer);
+\draw[arrow] (tokenizer) -- (mask);
+\draw[arrow] (mask) |- node[pos=0.76, above, font=\scriptsize]
+  {pretrained encoder} (transformer);
+\draw[arrow] (transformer) -- (binary);
+\draw[arrow] (transformer) -- (family);
+\draw[dashedarrow] (transformer) -- node[right, font=\scriptsize]
+  {GRL} (domain);
+\draw[arrow] (binary.east) -| (joint.south west);
+\draw[arrow] (family.east) -| (joint.south);
+\draw[arrow] (domain) -- (joint);
+\draw[arrow] (joint) -- (calibrate);
+\draw[arrow] (calibrate) -- (test);
+\draw[arrow] (split.east) -- ++(4mm,0) |- (test.north);
+
+\node[
+  draw=black!50,
+  dashed,
+  rounded corners,
+  fit=(mask)(tokenizer)(transformer)(binary)(family)(domain)(joint),
+  inner sep=3mm,
+  label={[font=\scriptsize]above:\textbf{L4 GPU training stage}}
+] {};
+
+\end{tikzpicture}
+}
+\caption{All-in-one PORTAL-NF methodology. The held-out target dataset bypasses
+all fitting and calibration operations and is used only for final testing.}
+\label{fig:all_in_one}
+\end{figure*}
+
+\subsection{Step 1: Real-Data Acquisition and Subset Construction}
+
+The datasets are retrieved from their official public repositories. Instead of
+downloading and extracting an entire archive before processing, the preparation
+module requests a temporary signed URL, reads the ZIP directory using HTTP byte
+ranges, and incrementally decompresses the CSV stream. This reduces temporary
+storage requirements and allows expired URLs to be refreshed automatically.
+
+For family-aware reservoir sampling, let $n_c$ denote the number of observed
+rows in attack family $c$. When the family reservoir is full, the $n_c$-th row
+replaces a stored row with probability
+\begin{equation}
+  P(\text{retain row }n_c)=\frac{M_c}{n_c},
+\end{equation}
+where $M_c$ is the reservoir capacity. Only observed, real rows are retained;
+no interpolation, generative augmentation, or synthetic oversampling is used.
+The final subset targets a balanced benign/attack division when sufficient
+rows are available and distributes attack capacity across the observed attack
+families.
+
+\subsection{Step 2: Privacy-Preserving Feature Engineering}
+
+Raw source and destination IP addresses are not supplied to the neural model,
+because endpoint identity may encode dataset-specific infrastructure. Each IP
+address is instead mapped to a coarse scope category:
+\begin{equation}
+  \begin{aligned}
+  s(\mathrm{IP}) \in \{&
+  \text{invalid},\text{loopback},\text{link-local},\\
+  &\text{multicast},\text{private},\text{reserved},\text{global}
+  \}.
+  \end{aligned}
+\end{equation}
+The model also receives a binary same-subnet indicator
+\begin{equation}
+  b_{/24}
+  =
+  \mathbb{I}
+  \left[
+  \left\lfloor\frac{\mathrm{IP}_{src}}{2^8}\right\rfloor
+  =
+  \left\lfloor\frac{\mathrm{IP}_{dst}}{2^8}\right\rfloor
+  \right],
+\end{equation}
+and the ordered source--destination scope pair. Absolute start and end
+timestamps are used only to construct chronological splits and are then
+excluded from the model inputs.
+
+For every numeric feature $x_j$, a signed logarithm reduces heavy-tailed flow
+statistics:
+\begin{equation}
+  \widetilde{x}_{j}
+  =
+  \operatorname{sgn}(x_j)\log(1+|x_j|).
+\end{equation}
+The source-training partition alone is used to estimate the median $m_j$ and
+interquartile range $r_j$. Robust normalization is then performed as
+\begin{equation}
+  z_j
+  =
+  \operatorname{clip}
+  \left(
+  \frac{\widetilde{x}_{j}-m_j}{\max(r_j,10^{-3})},
+  -12,12
+  \right).
+\end{equation}
+Missing or invalid numeric values are represented by a separate binary mask.
+Categorical values are deterministically mapped to bounded vocabularies.
+
+\subsection{Step 3: Leakage-Resistant Leave-One-Dataset-Out Split}
+
+For every source dataset, flows are sorted by $t_i$. The first $70\%$ form the
+training split, the following $15\%$ form the validation split, and the final
+$15\%$ form the conformal-calibration split:
+\begin{equation}
+  \mathcal{D}_{s}^{(k)}
+  =
+  \mathcal{D}_{tr}^{(k)}
+  \cup
+  \mathcal{D}_{val}^{(k)}
+  \cup
+  \mathcal{D}_{cal}^{(k)}.
+\end{equation}
+All rows from $\mathcal{D}^{(h)}$ are assigned directly to
+$\mathcal{D}_{test}$. Thus, no target-domain row influences preprocessing,
+optimization, checkpoint selection, or calibration.
+
+\subsection{Step 4: Feature Tokenization}
+
+Suppose that each row contains $J$ numeric features and $C$ categorical
+features. The $j$-th numeric feature is converted into a $d$-dimensional token
+using
+\begin{equation}
+  \mathbf{e}^{num}_{ij}
+  =
+  z_{ij}\mathbf{w}_{j}
+  +
+  \mathbf{b}_{j}
+  +
+  m_{ij}\mathbf{u}_{j},
+\end{equation}
+where $\mathbf{w}_j,\mathbf{b}_j,\mathbf{u}_j\in\mathbb{R}^{d}$ are learned
+vectors and $m_{ij}$ is the missingness indicator. Each categorical feature is
+mapped through a feature-specific embedding table:
+\begin{equation}
+  \mathbf{e}^{cat}_{ic}
+  =
+  \operatorname{Embed}_{c}(x_{ic}).
+\end{equation}
+The complete token sequence is
+\begin{equation}
+  \mathbf{E}_{i}
+  =
+  [\mathbf{e}^{num}_{i1},\ldots,\mathbf{e}^{num}_{iJ},
+   \mathbf{e}^{cat}_{i1},\ldots,\mathbf{e}^{cat}_{iC}].
+\end{equation}
+
+\subsection{Step 5: Masked Feature Pretraining}
+
+A mask set $\mathcal{M}_i$ is sampled independently for every row. If no token
+is selected, one position is forced to be masked. Selected feature tokens are
+replaced by a learned mask vector $\mathbf{e}_{mask}$. A learnable
+$[\mathrm{CLS}]$ token is prepended and the sequence is processed by a
+pre-norm Transformer:
+\begin{equation}
+  \mathbf{H}_{i}
+  =
+  T_{\theta}
+  \left(
+  [\mathbf{e}_{CLS};\widetilde{\mathbf{E}}_{i}]
+  \right).
+\end{equation}
+The feature states are projected back to token space. Pretraining minimizes a
+Smooth-$L_1$ reconstruction loss only at masked positions:
+\begin{equation}
+  \mathcal{L}_{rec}
+  =
+  \frac{1}{\sum_i|\mathcal{M}_i|}
+  \sum_i
+  \sum_{j\in\mathcal{M}_i}
+  \operatorname{SmoothL1}
+  \left(
+  \widehat{\mathbf{e}}_{ij},
+  \operatorname{stopgrad}(\mathbf{e}_{ij})
+  \right).
+\end{equation}
+
+\subsection{Step 6: Multi-Objective Domain-Generalized Fine-Tuning}
+
+The normalized $[\mathrm{CLS}]$ representation
+\begin{equation}
+  \mathbf{h}_{i}
+  =
+  \operatorname{LayerNorm}(\mathbf{H}_{i,CLS})
+\end{equation}
+is shared by three prediction heads.
+
+\subsubsection{Binary intrusion objective}
+The binary head estimates $p_i=P(y_i=1\mid\mathbf{x}_i)$ and minimizes
+\begin{equation}
+  \mathcal{L}_{bin}
+  =
+  -\frac{1}{N}
+  \sum_{i=1}^{N}
+  \left[
+  y_i\log p_i+(1-y_i)\log(1-p_i)
+  \right].
+\end{equation}
+
+\subsubsection{Attack-family objective}
+The family head predicts one of seven categories: benign, availability,
+reconnaissance, credential access, exploitation, malware, and other. With
+label smoothing $\epsilon$, its loss is
+\begin{equation}
+  \mathcal{L}_{fam}
+  =
+  -\frac{1}{N}
+  \sum_{i=1}^{N}
+  \sum_{c=0}^{6}
+  \widetilde{a}_{ic}
+  \log \widehat{a}_{ic}.
+\end{equation}
+
+\subsubsection{Domain-adversarial objective}
+A gradient-reversal layer (GRL) acts as the identity during the forward pass:
+\begin{equation}
+  \operatorname{GRL}_{\lambda(p)}(\mathbf{h})=\mathbf{h},
+\end{equation}
+but reverses the gradient during backpropagation:
+\begin{equation}
+  \frac{\partial\operatorname{GRL}_{\lambda(p)}}{\partial\mathbf{h}}
+  =
+  -\lambda(p)\mathbf{I}.
+\end{equation}
+The coefficient increases with training progress $p\in[0,1]$:
+\begin{equation}
+  \lambda(p)
+  =
+  \frac{2}{1+\exp(-10p)}-1.
+\end{equation}
+The domain head minimizes cross-entropy
+\begin{equation}
+  \mathcal{L}_{dom}
+  =
+  -\frac{1}{N}
+  \sum_{i=1}^{N}
+  \log P(d_i\mid\operatorname{GRL}_{\lambda(p)}(\mathbf{h}_i)).
+\end{equation}
+Consequently, the domain classifier learns to identify source environments,
+whereas the shared encoder receives the opposite gradient and is encouraged to
+remove environment-specific information.
+
+\subsubsection{Joint objective}
+Fine-tuning minimizes
+\begin{equation}
+  \mathcal{L}_{total}
+  =
+  \mathcal{L}_{bin}
+  +
+  \lambda_f\mathcal{L}_{fam}
+  +
+  \lambda_d\mathcal{L}_{dom}
+  +
+  \lambda_r\mathcal{L}_{rec},
+  \label{eq:total_loss}
+\end{equation}
+where the implemented default weights are
+$\lambda_f=0.3$, $\lambda_d=0.2$, and $\lambda_r=0.1$.
+Optimization uses AdamW, gradient clipping, and cosine learning-rate decay.
+
+\subsection{Step 7: L4-Aware Training and Recovery}
+
+Before paid training, candidate batch sizes are benchmarked using actual
+prepared NetFlow batches and BF16 forward/backward passes. Candidates that
+exceed GPU memory are discarded. Among configurations below the target peak
+memory fraction, the batch size with the highest measured samples-per-second
+is selected:
+\begin{equation}
+  B^{*}
+  =
+  \arg\max_{B\in\mathcal{B}_{valid}}
+  \operatorname{Throughput}(B).
+\end{equation}
+Full Lightning checkpoints are stored at epoch boundaries and periodically
+during training. Each checkpoint contains model, optimizer, scheduler, epoch,
+and global-step states, permitting exact continuation on another compatible
+Lightning AI account.
+
+\subsection{Step 8: Source-Only Conformal Calibration}
+
+For each source calibration example, define the true-class probability
+\begin{equation}
+  \pi_i
+  =
+  \begin{cases}
+    p_i, & y_i=1,\\
+    1-p_i, & y_i=0,
+  \end{cases}
+\end{equation}
+and nonconformity score
+\begin{equation}
+  s_i=1-\pi_i.
+\end{equation}
+For significance level $\alpha$, the finite-sample corrected quantile is
+\begin{equation}
+  q_{1-\alpha}
+  =
+  \operatorname{Quantile}_{\text{higher}}
+  \left(
+  \{s_i\}_{i=1}^{n_{cal}},
+  \frac{\left\lceil(n_{cal}+1)(1-\alpha)\right\rceil}{n_{cal}}
+  \right).
+\end{equation}
+The prediction set for a target flow is
+\begin{equation}
+  \Gamma_{\alpha}(\mathbf{x})
+  =
+  \left\{
+  c\in\{0,1\}:
+  1-\widehat{P}(Y=c\mid\mathbf{x})\le q_{1-\alpha}
+  \right\}.
+\end{equation}
+A singleton set produces an automatic decision; a two-label or empty set is
+treated as uncertain. Because target data may violate exchangeability,
+coverage is reported empirically rather than presented as an unconditional
+guarantee.
+
+\subsection{Step 9: Held-Out Evaluation}
+
+The detector is evaluated on $\mathcal{D}_{test}$ using AUROC, AUPRC, F1,
+Matthews correlation coefficient (MCC), balanced accuracy, Brier score,
+15-bin expected calibration error (ECE), and attack-family macro-F1.
+Risk-control analysis reports empirical coverage, singleton acceptance rate,
+mean set size, empty-set rate, and selective error among singleton decisions.
+Confidence intervals are estimated by bootstrap resampling. Statistical
+comparisons should use paired fold--seed results instead of treating individual
+flows as independent experimental replicates.
+
+\subsection{Step-by-Step Training Algorithm}
+
+\begin{algorithm}[!t]
+\caption{PORTAL-NF training for held-out domain $h$}
+\label{alg:training}
+\begin{algorithmic}[1]
+\Require Datasets $\{\mathcal{D}^{(k)}\}_{k=1}^{K}$; held-out index $h$;
+mask probability $\rho$; loss weights $\lambda_f,\lambda_d,\lambda_r$
+\Ensure Fine-tuned parameters $\theta^{*}$ and calibration threshold
+$q_{1-\alpha}$
+\State Stream official archives and construct real family-aware subsets
+\State Remove raw endpoint identities and derive privacy-preserving features
+\For{$k=1$ to $K$}
+  \If{$k=h$}
+    \State Assign all of $\mathcal{D}^{(k)}$ to $\mathcal{D}_{test}$
+  \Else
+    \State Sort $\mathcal{D}^{(k)}$ chronologically
+    \State Split into $\mathcal{D}_{tr}^{(k)}$,
+    $\mathcal{D}_{val}^{(k)}$, and $\mathcal{D}_{cal}^{(k)}$
+  \EndIf
+\EndFor
+\State Fit robust scaler using $\bigcup_{k\neq h}\mathcal{D}_{tr}^{(k)}$ only
+\State Initialize feature tokenizer and Transformer encoder $T_{\theta}$
+\For{each pretraining mini-batch}
+  \State Tokenize numeric, missingness, and categorical features
+  \State Randomly mask feature-token positions with probability $\rho$
+  \State Update $\theta$ using $\mathcal{L}_{rec}$
+  \State Periodically save a full recovery checkpoint
+\EndFor
+\State Attach binary, family, domain, and reconstruction heads
+\For{each fine-tuning mini-batch}
+  \State Compute training progress $p$ and GRL coefficient $\lambda(p)$
+  \State Compute $\mathcal{L}_{bin}$, $\mathcal{L}_{fam}$,
+  $\mathcal{L}_{dom}$, and $\mathcal{L}_{rec}$
+  \State Update parameters using $\mathcal{L}_{total}$ in
+  (\ref{eq:total_loss})
+  \State Select checkpoints by source-validation AUPRC
+  \State Periodically save model, optimizer, scheduler, epoch, and step
+\EndFor
+\State Compute calibration scores on $\bigcup_{k\neq h}\mathcal{D}_{cal}^{(k)}$
+\State Estimate $q_{1-\alpha}$ without using target-domain samples
+\State \Return $\theta^{*},q_{1-\alpha}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Step-by-Step Evaluation Algorithm}
+
+\begin{algorithm}[!t]
+\caption{Held-out evaluation and artifact export}
+\label{alg:evaluation}
+\begin{algorithmic}[1]
+\Require Best checkpoint $\theta^{*}$; threshold $q_{1-\alpha}$;
+held-out test set $\mathcal{D}_{test}$
+\Ensure Metrics, confidence intervals, and prediction artifacts
+\State Load the complete preprocessing parameters and checkpoint
+\For{each target mini-batch $\mathcal{B}\subset\mathcal{D}_{test}$}
+  \State Compute attack probabilities $p_i$ and family predictions
+  \State Form conformal sets $\Gamma_{\alpha}(\mathbf{x}_i)$
+  \State Store timestamp, attack name, labels, probabilities, and sets
+\EndFor
+\State Compute AUROC, AUPRC, F1, MCC, and balanced accuracy
+\State Compute Brier score, ECE, and attack-family macro-F1
+\State Compute coverage, acceptance, set size, and selective error
+\State Bootstrap AUROC, AUPRC, and F1 confidence intervals
+\State Export JSON, CSV, JSONL, compressed predictions, and confusion matrix
+\State \Return all held-out-domain results
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Experimental Matrix}
+
+The complete evaluation repeats the methodology for every held-out dataset and
+multiple random seeds. Table~\ref{tab:matrix} defines the required model
+comparisons.
+
+\begin{table}[!t]
+\caption{Required model comparison matrix}
+\label{tab:matrix}
+\centering
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Model & Pretrain & Family & Domain & Recon.\\
+\midrule
+MLP baseline              & No  & No  & No  & No\\
+Plain feature Transformer & No  & No  & No  & No\\
+PORTAL-NF                 & Yes & Yes & Yes & Yes\\
+PORTAL without domain     & Yes & Yes & No  & Yes\\
+PORTAL without family     & Yes & No  & Yes & Yes\\
+PORTAL without recon.     & Yes & Yes & Yes & No\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Reproducibility and Leakage Controls}
+
+The methodology enforces the following controls:
+\begin{itemize}
+  \item all training and testing rows originate from official real datasets;
+  \item the target domain is excluded from all fitting and calibration stages;
+  \item normalization statistics are estimated from source-training data only;
+  \item raw IP addresses and absolute timestamps are excluded from model input;
+  \item identical prepared rows and temporal splits are used for all baselines;
+  \item each run stores its resolved configuration, preprocessing parameters,
+  periodic checkpoints, epoch metrics, predictions, and evaluation summary.
+\end{itemize}
+
+\section{Conclusion}
+
+PORTAL-NF combines privacy-preserving flow representation, masked tabular
+pretraining, domain-adversarial multi-task learning, source-only conformal
+calibration, and strict held-out-domain testing. The resulting methodology
+tests whether learned intrusion indicators transfer across independently
+collected network environments while retaining transparent uncertainty and
+complete experimental reproducibility.
+
+\begin{thebibliography}{00}
+
+\bibitem{dann}
+Y. Ganin \emph{et al.}, ``Domain-adversarial training of neural networks,''
+\emph{Journal of Machine Learning Research}, vol. 17, no. 59, pp. 1--35, 2016.
+
+\bibitem{conformal}
+G. Shafer and V. Vovk, ``A tutorial on conformal prediction,''
+\emph{Journal of Machine Learning Research}, vol. 9, pp. 371--421, 2008.
+
+\bibitem{transformer}
+A. Vaswani \emph{et al.}, ``Attention is all you need,'' in
+\emph{Advances in Neural Information Processing Systems}, 2017,
+pp. 5998--6008.
+
+\bibitem{adamw}
+I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in
+\emph{Proc. International Conference on Learning Representations}, 2019.
+
+\end{thebibliography}
+
+\end{document}
