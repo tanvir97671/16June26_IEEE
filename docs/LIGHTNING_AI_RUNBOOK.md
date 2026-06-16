@@ -1,7 +1,8 @@
 # Lightning AI Runbook
 
 Run commands from the repository root. Lightning Studios normally use Linux,
-so the commands below use `python` and `source`.
+so the commands below use `python`. Lightning Studios already provide one
+managed conda environment; do not create a separate `.venv` inside the Studio.
 
 ## Phase 1: Free CPU
 
@@ -9,8 +10,6 @@ Keep the Studio on free CPU from repository setup through completion of data
 preparation and tests.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[gpu,dev]"
 
@@ -49,6 +48,8 @@ artifacts/hardware/l4_tuning.json
 Run masked-feature pretraining:
 
 ```bash
+cd /teamspace/studios/this_studio/16June26_IEEE
+python -m pip install -e ".[gpu,dev]"
 python -m portal_nf.train \
   --config configs/l4.yaml \
   --stage pretrain \
@@ -58,6 +59,7 @@ python -m portal_nf.train \
 Run supervised domain-generalized fine-tuning:
 
 ```bash
+cd /teamspace/studios/this_studio/16June26_IEEE
 python -m portal_nf.train \
   --config configs/l4.yaml \
   --stage finetune \
@@ -99,6 +101,15 @@ The L4 profile writes:
 
 `--resume auto` restores model weights, optimizer, scheduler, epoch, and global
 step. It selects the newest valid periodic or epoch checkpoint.
+
+If a previous run stopped with a fused-AdamW gradient-clipping error, update the
+repository, reinstall editable mode, and resume:
+
+```bash
+cd /teamspace/studios/this_studio/16June26_IEEE
+python -m pip install -e ".[gpu,dev]"
+python -m portal_nf.train --config configs/l4.yaml --stage pretrain --resume auto
+```
 
 To resume explicitly:
 

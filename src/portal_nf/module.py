@@ -243,8 +243,6 @@ class PortalLitModule(L.LightningModule):
             "lr": float(self.training_config["learning_rate"]),
             "weight_decay": float(self.training_config.get("weight_decay", 1e-4)),
         }
-        if torch.cuda.is_available():
-            optimizer_kwargs["fused"] = True
         optimizer = torch.optim.AdamW(self.parameters(), **optimizer_kwargs)
         epochs = int(
             self.training_config[
